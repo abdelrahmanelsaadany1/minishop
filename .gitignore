@@ -1,0 +1,13 @@
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+logs/
+scripts/out/
+.vs/
+stripe-sandbox-claim.txt
+minishop-web/node_modules/
+minishop-web/dist/
+minishop-web/.angular/
+docker-logs/

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/logs/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/node_modules/
+**/dist/
+**/.angular/
+scripts/out/
+docker-logs/
+stripe-sandbox-claim.txt
+.git/

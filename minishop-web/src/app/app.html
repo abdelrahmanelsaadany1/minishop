@@ -1,0 +1,102 @@
+<header class="top">
+  <div class="brand">
+    <span class="logo">🛍️</span>
+    <div>
+      <h1>Mini Shop</h1>
+      <p>Small shop. Real microservices behind it.</p>
+    </div>
+  </div>
+  <div class="paid" title="Total of paid orders in the list below">
+    <span>Paid so far</span>
+    <strong>{{ paidTotal() | currency: 'EGP ' : 'code' : '1.0-0' }}</strong>
+  </div>
+</header>
+
+<main>
+  @if (error()) {
+    <div class="banner error" role="alert">
+      <div>
+        <strong>Oops.</strong> {{ error() }}
+        @if (lastTrackId()) { <small>Track ID: {{ lastTrackId() }}</small> }
+      </div>
+      <button class="close" (click)="dismiss()" aria-label="Close message">×</button>
+    </div>
+  }
+
+  @if (lastOrder(); as o) {
+    <div class="banner" [class.ok]="o.status === 'Paid'" [class.bad]="o.status === 'PaymentFailed'" [class.wait]="o.status === 'AwaitingPayment' || o.status === 'Pending'" role="status">
+      <div>
+        <strong>
+          @switch (o.status) {
+            @case ('Paid') { Thank you! Order #{{ o.id }} is paid. }
+            @case ('PaymentFailed') { Order #{{ o.id }}: your card was declined. }
+            @default { Order #{{ o.id }} is waiting for payment. }
+          }
+        </strong>
+        <span>{{ o.quantity }} × {{ o.productName }} = {{ o.total | currency: 'EGP ' : 'code' : '1.0-0' }}</span>
+        @if (lastTrackId()) { <small>Track ID: {{ lastTrackId() }}</small> }
+      </div>
+      <button class="close" (click)="dismiss()" aria-label="Close message">×</button>
+    </div>
+  }
+
+  <section>
+    <h2>Products</h2>
+    @if (loading()) {
+      <div class="grid">
+        @for (n of [1, 2, 3, 4, 5]; track n) { <div class="card skeleton"></div> }
+      </div>
+    } @else if (products().length === 0) {
+      <p class="empty">No products to show right now.</p>
+    } @else {
+      <div class="grid">
+        @for (p of products(); track p.id) {
+          <article class="card">
+            <div class="art" [style.background]="'linear-gradient(135deg,' + art(p).a + ',' + art(p).b + ')'">
+              <span>{{ art(p).icon }}</span>
+            </div>
+            <h3>{{ p.name }}</h3>
+            <p class="price">{{ p.price | currency: 'EGP ' : 'code' : '1.0-0' }}</p>
+            <div class="row">
+              <div class="stepper" role="group" [attr.aria-label]="'Quantity of ' + p.name">
+                <button (click)="change(p, -1)" [disabled]="qty(p) <= 1" aria-label="Less">−</button>
+                <span>{{ qty(p) }}</span>
+                <button (click)="change(p, 1)" [disabled]="qty(p) >= 10" aria-label="More">+</button>
+              </div>
+              <button class="buy" (click)="buy(p)" [disabled]="buyingId() !== null">
+                {{ buyingId() === p.id ? 'Paying…' : 'Buy now' }}
+              </button>
+            </div>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <section>
+    <h2>Your latest orders</h2>
+    @if (orders().length === 0) {
+      <p class="empty">No orders yet. Pick something above.</p>
+    } @else {
+      <ul class="orders">
+        @for (o of orders(); track o.id) {
+          <li>
+            <div>
+              <strong>#{{ o.id }} · {{ o.quantity }} × {{ o.productName }}</strong>
+              <small>{{ o.createdAt | date: 'medium' }}</small>
+            </div>
+            <div class="right">
+              <span>{{ o.total | currency: 'EGP ' : 'code' : '1.0-0' }}</span>
+              <span class="pill" [class.ok]="o.status === 'Paid'" [class.bad]="o.status === 'PaymentFailed'" [class.wait]="o.status === 'AwaitingPayment' || o.status === 'Pending'">{{ statusText(o) }}</span>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</main>
+
+<footer>
+  <span>Test mode: nothing here costs real money. Orders over 5,000 EGP use the declined test card.</span>
+  @if (lastInstance()) { <span>Products answered by <code>{{ lastInstance() }}</code></span> }
+</footer>

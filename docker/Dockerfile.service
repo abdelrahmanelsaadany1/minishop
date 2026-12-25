@@ -1,0 +1,27 @@
+# ONE Dockerfile for all four .NET services. The service name comes in as a build argument:
+#   docker build -f docker/Dockerfile.service --build-arg SERVICE=Catalog .
+#
+# Two stages (like a kitchen and a serving table):
+#   1) "build"  = big image with the SDK (compiler). Makes the finished program.
+#   2) final    = small image with only the runtime. Takes the finished program from stage 1.
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG SERVICE
+WORKDIR /src
+
+# Copy only the .csproj first, then restore. Docker caches this step,
+# so changing C# code does not download all packages again.
+COPY src/MiniShop.${SERVICE}/MiniShop.${SERVICE}.csproj src/MiniShop.${SERVICE}/
+RUN dotnet restore src/MiniShop.${SERVICE}
+
+COPY src/MiniShop.${SERVICE} src/MiniShop.${SERVICE}
+RUN dotnet publish src/MiniShop.${SERVICE} -c Release -o /app --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+ARG SERVICE
+WORKDIR /app
+COPY --from=build /app .
+
+# .NET 8 images listen on port 8080 inside the container by default.
+ENV SERVICE_DLL=MiniShop.${SERVICE}.dll
+ENTRYPOINT ["sh", "-c", "exec dotnet $SERVICE_DLL"]

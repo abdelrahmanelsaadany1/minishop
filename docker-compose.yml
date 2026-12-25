@@ -1,0 +1,111 @@
+# The whole shop with ONE command:   docker compose up --build
+# Open the shop:  http://localhost:4200      Gateway/API: http://localhost:5000/api/products
+#
+# Only two doors are open to your PC: the web page (4200) and the gateway (5000).
+# Every other service is reachable only INSIDE the Docker network, by its service name
+# (for example http://catalog-1:8080). That is how real systems are closed.
+#
+# Settings use "__" instead of ":" in environment variables:
+#   Services__Payment  means  Services:Payment  in appsettings.json
+
+x-catalog: &catalog
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.service
+    args: { SERVICE: Catalog }
+  image: minishop-catalog
+  volumes:
+    - catalog-data:/data                      # the three copies share ONE database file
+  healthcheck:                                # "healthy" = the port is open (database is already created by then)
+    test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080'"]
+    interval: 3s
+    retries: 20
+
+services:
+  catalog-1:
+    <<: *catalog
+    environment:
+      ConnectionStrings__Catalog: "Data Source=/data/catalog.db"
+      Instance__Name: catalog-1
+    volumes:
+      - catalog-data:/data
+      - ./docker-logs/catalog-1:/app/logs
+
+  catalog-2:
+    <<: *catalog
+    depends_on:
+      catalog-1: { condition: service_healthy }   # copy 1 creates and fills the database first
+    environment:
+      ConnectionStrings__Catalog: "Data Source=/data/catalog.db"
+      Instance__Name: catalog-2
+    volumes:
+      - catalog-data:/data
+      - ./docker-logs/catalog-2:/app/logs
+
+  catalog-3:
+    <<: *catalog
+    depends_on:
+      catalog-1: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Catalog: "Data Source=/data/catalog.db"
+      Instance__Name: catalog-3
+    volumes:
+      - catalog-data:/data
+      - ./docker-logs/catalog-3:/app/logs
+
+  payment:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args: { SERVICE: Payment }
+    image: minishop-payment
+    environment:
+      ConnectionStrings__Payments: "Data Source=/data/payments.db"
+      Payment__Provider: ${PAYMENT_PROVIDER:-Fake}     # Fake (default) or Stripe
+      Stripe__SecretKey: ${STRIPE_SECRET_KEY:-}        # comes from your shell, never from a file
+    volumes:
+      - payment-data:/data
+      - ./docker-logs/payment:/app/logs
+
+  order:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args: { SERVICE: Order }
+    image: minishop-order
+    depends_on: [payment, gateway]
+    environment:
+      ConnectionStrings__Orders: "Data Source=/data/orders.db"
+      Services__Catalog: "http://gateway:8080/internal/catalog/"   # through the gateway, so it is load balanced
+      Services__Payment: "http://payment:8080/"
+    volumes:
+      - order-data:/data
+      - ./docker-logs/order:/app/logs
+
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args: { SERVICE: Gateway }
+    image: minishop-gateway
+    depends_on: [catalog-1, catalog-2, catalog-3]
+    ports:
+      - "5000:8080"
+    environment:
+      # "Docker" = also read appsettings.Docker.json, which swaps localhost addresses for service names.
+      ASPNETCORE_ENVIRONMENT: Docker
+      Cors__Origins__0: "http://localhost:4200"
+    volumes:
+      - ./docker-logs/gateway:/app/logs
+
+  web:
+    build: ./minishop-web
+    image: minishop-web
+    depends_on: [gateway]
+    ports:
+      - "4200:80"
+
+volumes:
+  catalog-data:
+  order-data:
+  payment-data:

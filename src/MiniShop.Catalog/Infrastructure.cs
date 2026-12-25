@@ -1,0 +1,54 @@
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Serilog.Context;
+
+namespace MiniShop.Catalog;
+
+// ---- TrackId: one id that follows a request through every service and every log line ----
+public interface ITrackIdAccessor { string? TrackId { get; set; } }
+
+public class TrackIdAccessor : ITrackIdAccessor
+{
+    private static readonly AsyncLocal<string?> Current = new();
+    public string? TrackId { get => Current.Value; set => Current.Value = value; }
+}
+
+public class TrackIdMiddleware(RequestDelegate next, ITrackIdAccessor accessor)
+{
+    public const string HeaderName = "X-Track-Id";
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var id = context.Request.Headers[HeaderName].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(id)) id = Guid.NewGuid().ToString("N")[..12];
+
+        accessor.TrackId = id;
+        context.Response.Headers[HeaderName] = id;
+
+        using (LogContext.PushProperty("TrackId", id))
+        {
+            await next(context);
+        }
+    }
+}
+
+// ---- One global handler for UNEXPECTED errors ----
+public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log, ITrackIdAccessor track) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
+    {
+        log.LogError(exception, "Unhandled exception");
+
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status500InternalServerError,
+            Title = "Something went wrong",
+            Detail = "An unexpected error happened. Send us the trackId so we can find it in the logs."
+        };
+        problem.Extensions["trackId"] = track.TrackId;
+
+        context.Response.StatusCode = problem.Status.Value;
+        await context.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json", ct);
+        return true;
+    }
+}
